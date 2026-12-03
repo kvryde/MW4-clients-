@@ -27,6 +27,8 @@ input,select{flex:1;min-width:140px}
 input:focus,select:focus,button:focus-visible{outline:2px solid var(--accent);outline-offset:1px}
 button{cursor:pointer;font-weight:700;letter-spacing:1px;text-transform:uppercase;background:var(--accent);color:#111;border:0;clip-path:polygon(8px 0,100% 0,100% calc(100% - 8px),calc(100% - 8px) 100%,0 100%,0 8px)}
 button.ghost{background:var(--panel2);color:var(--text);border:1px solid var(--line);clip-path:none}
+button.ok{background:var(--ok);color:#111}
+button.danger{background:var(--bad);color:#fff}
 button.x{background:none;color:var(--bad);clip-path:none;padding:2px 8px;border:1px solid transparent}
 button.x:hover{border-color:var(--bad)}
 #grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(310px,1fr));gap:18px}
@@ -34,28 +36,23 @@ button.x:hover{border-color:var(--bad)}
 .card::before,.card::after{content:"";position:absolute;width:12px;height:12px;border:2px solid var(--accent)}
 .card::before{top:-2px;right:-2px;border-left:0;border-bottom:0}
 .card::after{bottom:-2px;right:-2px;border-left:0;border-top:0}
-.card.COMPLETE{border-left-color:var(--ok)} .card.BLOCKED{border-left-color:var(--bad)} .card.PENDING{border-left-color:var(--blue)}
+.card.DONE{border-left-color:var(--ok);opacity:.85} .card.BLOCKED{border-left-color:var(--bad)} .card.PENDING{border-left-color:var(--blue)}
 .top{display:flex;justify-content:space-between;gap:8px;align-items:flex-start}
 .name{font-size:24px;font-weight:700;letter-spacing:1px;text-transform:uppercase}
 .badge{font-family:'Share Tech Mono',monospace;font-size:12px;padding:2px 8px;border:1px solid var(--accent);color:var(--accent);white-space:nowrap}
-.COMPLETE .badge{color:var(--ok);border-color:var(--ok)} .BLOCKED .badge{color:var(--bad);border-color:var(--bad)} .PENDING .badge{color:var(--blue);border-color:var(--blue)}
+.DONE .badge{color:var(--ok);border-color:var(--ok)} .BLOCKED .badge{color:var(--bad);border-color:var(--bad)} .PENDING .badge{color:var(--blue);border-color:var(--blue)}
 .prog{height:6px;background:#0a0d08;margin:12px 0 4px;border:1px solid var(--line)}
 .prog i{display:block;height:100%;background:var(--accent);transition:width .4s}
-.COMPLETE .prog i{background:var(--ok)}
+.DONE .prog i{background:var(--ok)}
 .pct{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--dim)}
 ul{list-style:none;margin:10px 0}
 li{display:flex;align-items:center;gap:10px;padding:6px 0;border-bottom:1px dashed var(--line)}
 li label{flex:1;display:flex;gap:10px;align-items:center}
 li.done span{text-decoration:line-through;color:var(--dim)}
 input[type=checkbox]{flex:none;min-width:0;width:18px;height:18px;accent-color:var(--accent)}
-.add{display:flex;gap:8px;margin-top:10px}
-.owner-only{display:none}
-body.owner .owner-only{display:flex}
-body:not(.owner) input[type=checkbox]{pointer-events:none}
+.add{display:flex;gap:8px;margin-top:10px;flex-wrap:wrap}
 .empty,.msg{font-family:'Share Tech Mono',monospace;color:var(--dim);padding:30px;text-align:center;border:1px dashed var(--line)}
 .msg.err{color:var(--bad);border-color:var(--bad)}
-#login{display:none;width:100%}
-#login.show{display:flex;gap:10px;flex-wrap:wrap}
 .note{font-family:'Share Tech Mono',monospace;font-size:12px;color:var(--dim)}
 @media (prefers-reduced-motion:reduce){.prog i{transition:none}}
 </style>
@@ -70,17 +67,7 @@ body:not(.owner) input[type=checkbox]{pointer-events:none}
 </header>
 
 <main>
-  <div class="bar">
-    <button class="ghost" id="loginToggle">Owner login</button>
-    <button class="ghost" id="logout" style="display:none">Log out</button>
-    <form id="login" autocomplete="on">
-      <input id="email" type="email" placeholder="Owner email" autocomplete="username" required>
-      <input id="pass" type="password" placeholder="Password" autocomplete="current-password" required>
-      <button type="submit">Sign in</button>
-    </form>
-  </div>
-
-  <form class="bar owner-only" id="addClient">
+  <form class="bar" id="addClient">
     <input id="newName" placeholder="New client name" required>
     <button type="submit">Add client</button>
   </form>
@@ -91,9 +78,8 @@ body:not(.owner) input[type=checkbox]{pointer-events:none}
 <script type="module">
 import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getFirestore, collection, addDoc, doc, updateDoc, deleteDoc, onSnapshot, query, orderBy, serverTimestamp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 
-/* ===== 1. PASTE YOUR FIREBASE CONFIG HERE ===== */
+/* ===== PASTE YOUR FIREBASE CONFIG HERE ===== */
 const firebaseConfig = {
   apiKey: "PASTE_HERE",
   authDomain: "PASTE_HERE",
@@ -102,36 +88,19 @@ const firebaseConfig = {
   messagingSenderId: "PASTE_HERE",
   appId: "PASTE_HERE"
 };
-/* =============================================== */
+/* =========================================== */
 
 const $ = id => document.getElementById(id);
 const grid = $('grid');
 const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 let clients = [];
 
-let db, auth;
+let db;
 try {
-  const app = initializeApp(firebaseConfig);
-  db = getFirestore(app);
-  auth = getAuth(app);
+  db = getFirestore(initializeApp(firebaseConfig));
 } catch (e) { showErr('Firebase config is missing or wrong. Check the config block in index.html.'); }
 
 function showErr(t){ grid.innerHTML = `<div class="msg err">${esc(t)}</div>`; }
-
-/* ---- auth ---- */
-$('loginToggle').onclick = () => $('login').classList.toggle('show');
-$('login').onsubmit = async e => {
-  e.preventDefault();
-  try { await signInWithEmailAndPassword(auth, $('email').value, $('pass').value); $('login').classList.remove('show'); }
-  catch { alert('Login failed. Check email and password.'); }
-};
-$('logout').onclick = () => signOut(auth);
-if (auth) onAuthStateChanged(auth, u => {
-  document.body.classList.toggle('owner', !!u);
-  $('loginToggle').style.display = u ? 'none' : '';
-  $('logout').style.display = u ? '' : 'none';
-  render();
-});
 
 /* ---- live data ---- */
 if (db) onSnapshot(query(collection(db,'clients'), orderBy('createdAt','asc')),
@@ -140,41 +109,45 @@ if (db) onSnapshot(query(collection(db,'clients'), orderBy('createdAt','asc')),
 
 function render(){
   if (!db) return;
+  // don't redraw while someone is typing in a card
+  if (grid.contains(document.activeElement) && document.activeElement.tagName === 'INPUT' && document.activeElement.value) return;
   if (!clients.length){ grid.innerHTML = '<div class="empty">NO CLIENTS ON THE BOARD YET.</div>'; $('statOpen').textContent = 0; return; }
   let open = 0;
   grid.innerHTML = clients.map(c => {
     const needs = c.needs || [];
     const done = needs.filter(n => n.done).length;
-    open += needs.length - done;
+    if (!c.done) open += needs.length - done;
     const pct = needs.length ? Math.round(done/needs.length*100) : 0;
     const status = c.status || 'ACTIVE';
-    return `<div class="card ${status}" data-id="${c.id}">
-      <div class="top"><div class="name">${esc(c.name)}</div><span class="badge">${status}</span></div>
+    const cls = c.done ? 'DONE' : status;
+    return `<div class="card ${cls}" data-id="${c.id}">
+      <div class="top"><div class="name">${esc(c.name)}</div><span class="badge">${c.done ? '&#10003; CLIENT DONE' : status}</span></div>
       <div class="prog"><i style="width:${pct}%"></i></div>
       <div class="pct">${done}/${needs.length} COMPLETE // ${pct}%</div>
       <ul>${needs.length ? needs.map((n,i) => `<li class="${n.done?'done':''}">
         <label><input type="checkbox" data-act="toggle" data-i="${i}" ${n.done?'checked':''}><span>${esc(n.text)}</span></label>
-        <button class="x owner-only" data-act="del" data-i="${i}" title="Remove">X</button></li>`).join('') : '<li><span class="note">NO OBJECTIVES YET</span></li>'}</ul>
-      <div class="add owner-only"><input placeholder="What do we need?" data-role="newNeed"><button data-act="add">Add</button></div>
-      <div class="add owner-only">
-        <select data-act="status">${['ACTIVE','PENDING','BLOCKED','COMPLETE'].map(s=>`<option ${s===status?'selected':''}>${s}</option>`).join('')}</select>
-        <button class="ghost" data-act="rmClient">Delete client</button>
+        <button class="x" data-act="del" data-i="${i}" title="Remove">X</button></li>`).join('') : '<li><span class="note">NO OBJECTIVES YET</span></li>'}</ul>
+      <div class="add"><input placeholder="What do we need?" data-role="newNeed"><button data-act="add">Add</button></div>
+      <div class="add">
+        ${c.done ? '' : `<select data-act="status">${['ACTIVE','PENDING','BLOCKED'].map(s=>`<option ${s===status?'selected':''}>${s}</option>`).join('')}</select>`}
+        <button class="${c.done ? 'ghost' : 'ok'}" data-act="clientDone">${c.done ? 'Undo done' : '&#10003; Mark done'}</button>
+        ${c.done ? '<button class="danger" data-act="rmClient">Delete client</button>' : ''}
       </div></div>`;
   }).join('');
   $('statOpen').textContent = open;
 }
 
-/* ---- owner actions (Firestore rules block anyone else) ---- */
+/* ---- actions ---- */
 $('addClient').onsubmit = async e => {
   e.preventDefault();
   const name = $('newName').value.trim(); if (!name) return;
-  await addDoc(collection(db,'clients'), { name, status:'ACTIVE', needs:[], createdAt: serverTimestamp() });
+  await addDoc(collection(db,'clients'), { name, status:'ACTIVE', done:false, needs:[], createdAt: serverTimestamp() });
   $('newName').value = '';
 };
 
 const save = (id, data) => updateDoc(doc(db,'clients',id), data).catch(e => alert('Save failed: ' + e.message));
 
-grid.addEventListener('click', async e => {
+grid.addEventListener('click', e => {
   const el = e.target.closest('[data-act]'); if (!el || el.tagName === 'SELECT') return;
   const card = el.closest('.card'); const c = clients.find(x => x.id === card.dataset.id); if (!c) return;
   const needs = [...(c.needs || [])]; const act = el.dataset.act; const i = +el.dataset.i;
@@ -182,9 +155,10 @@ grid.addEventListener('click', async e => {
   if (act === 'del'){ needs.splice(i,1); save(c.id, {needs}); }
   if (act === 'add'){
     const inp = card.querySelector('[data-role=newNeed]'); const text = inp.value.trim(); if (!text) return;
-    needs.push({text, done:false}); save(c.id, {needs});
+    needs.push({text, done:false}); inp.value = ''; save(c.id, {needs});
   }
-  if (act === 'rmClient' && confirm('Delete ' + c.name + '?')) deleteDoc(doc(db,'clients',c.id));
+  if (act === 'clientDone') save(c.id, {done: !c.done});
+  if (act === 'rmClient' && c.done && confirm('Delete ' + c.name + '? This cannot be undone.')) deleteDoc(doc(db,'clients',c.id));
 });
 grid.addEventListener('change', e => {
   if (e.target.dataset.act === 'status') save(e.target.closest('.card').dataset.id, {status: e.target.value});
@@ -194,4 +168,4 @@ grid.addEventListener('keydown', e => {
 });
 </script>
 </body>
-  </html>
+</html>
